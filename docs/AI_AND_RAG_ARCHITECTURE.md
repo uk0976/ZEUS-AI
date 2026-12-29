@@ -1,6 +1,6 @@
 # ZEUS AI — AI Orchestration, Multimodal & RAG Architecture
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
 > **Source of Truth:** [ZEUS_AI_Master_Project_Overview.md](../ZEUS_AI_Master_Project_Overview.md)
 
 ---
@@ -13,9 +13,9 @@ ZEUS never couples chat, RAG, voice, or image logic to a single AI vendor SDK. A
 providers/
 ├── base.py              # LLMProvider, EmbeddingProvider, ImageGenProvider, VoiceProvider, SearchProvider
 ├── registry.py          # Resolves configured provider + exposes capability flags to frontend
-├── gemini_adapter.py    # Google Gemini (chat, vision, embeddings, image/live if enabled)
-├── openai_adapter.py    # OpenAI / OpenAI-compatible (Groq, vLLM, Ollama)
-└── ...
+├── gemini_adapter.py    # Primary: Google Gemini (chat, vision, embeddings, free-tier configurable)
+├── groq_adapter.py      # Optional Secondary: Groq (fast open-weight LLM + Whisper STT)
+└── openai_compat.py     # Extensible: OpenAI-compatible & local/open-source (Ollama / vLLM)
 ```
 
 ### Capability Declaration
@@ -27,8 +27,11 @@ Each registered model exposes a `ModelCapabilities` schema:
 
 The UI disables or hides unsupported controls when a selected model lacks that capability—never claiming a capability the active provider does not support.
 
-### Failover Policy
-Per Section 9 of the master overview: **never silently fall back** to a different external provider if doing so alters privacy, cost, or capability expectations. Surface clear, retryable errors to the user instead.
+### Failover & Data-Transmission Policy
+Per Section 9 of the master overview and confirmed privacy rules:
+- **No silent failover:** Never silently fall back to a different external provider if doing so alters privacy, cost, or capability expectations. Surface clear, retryable errors to the user instead.
+- **No unnecessary external transmission:** Send user content to Gemini or Groq **only** when the user requests a feature that requires it (e.g., chat turn, explicit summarization, RAG answer, transcription).
+- **Configurable limits:** Provider RPM/TPM/daily quotas are configurable per environment (`development`, `test`, `production`) so free-tier caps are respected cleanly.
 
 ---
 

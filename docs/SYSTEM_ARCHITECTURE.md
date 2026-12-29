@@ -1,6 +1,6 @@
 # ZEUS AI — System Architecture
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
 > **Source of Truth:** [ZEUS_AI_Master_Project_Overview.md](../ZEUS_AI_Master_Project_Overview.md)
 
 ---
@@ -12,8 +12,8 @@ ZEUS AI follows a **modular, service-oriented monorepo architecture** with stric
 2. **API & Security Gateway (`services/api`):** FastAPI server handling authentication, authorization, rate limiting, validation, and SSE streaming.
 3. **AI Orchestration & Domain Services:** Chat service, Context/Memory assembler, RAG retrieval service, Media/Upload service, Voice session broker, Image generation service, and Tool execution engine.
 4. **Provider Adapter Layer:** Interchangeable adapters for LLMs, embeddings, STT/TTS/realtime voice, image generation, and web search.
-5. **Asynchronous Worker Layer (`services/api/app/workers`):** Background workers consuming Redis queues for document chunking/embedding, OCR, and video processing.
-6. **Data & Storage Layer:** PostgreSQL + `pgvector` (relational + vector + RLS) and Private Object Storage (files, video frames, generated images).
+5. **Asynchronous Worker Layer (`services/api/app/workers`, Stage 6/7+):** Background workers introduced when justified by document ingestion, OCR, and video processing; Stages 3–5 run lean on FastAPI + Supabase Postgres without Redis overhead.
+6. **Data & Storage Layer:** Free cloud Supabase PostgreSQL + `pgvector` + Supabase Auth + Private Supabase Storage (with Docker/local dev compatibility), plus isolated `development`, `test`, and `production` configuration profiles.
 
 ---
 
@@ -47,8 +47,8 @@ flowchart TB
     end
 
     subgraph Providers["External AI Providers (Behind Adapters)"]
-        LLM["LLM Adapter (Gemini / OpenAI / Compatible)"]
-        Embed["Embedding Adapter"]
+        LLM["LLM Adapter (Gemini Primary / Groq / Local / Compatible)"]
+        Embed["Embedding Adapter (Gemini / Local)"]
         RT["Realtime Voice / STT / TTS Adapter"]
         ImgGen["Image Gen Adapter"]
         Search["Web Search Adapter"]

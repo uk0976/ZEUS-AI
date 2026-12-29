@@ -1,8 +1,8 @@
 # ZEUS AI — Database Design & Ownership Strategy
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
-> **Engine:** PostgreSQL 16+ with `pgvector` and `pg_trgm`  
-> **Security Model:** Strict `user_id` ownership + PostgreSQL Row-Level Security (RLS)
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
+> **Engine:** PostgreSQL 16+ with `pgvector` and `pg_trgm` (Free Cloud Supabase Dev + Docker-compatible)  
+> **Security Model:** Public Multi-User Isolation (`user_id` ownership + PostgreSQL RLS + future `admin` role)
 
 ---
 
@@ -38,16 +38,17 @@ erDiagram
 > **Identity Note:** When using Supabase Auth, `user_id` references `auth.users(id) ON DELETE CASCADE`. All application tables live in the `public` schema (or dedicated `zeus` schema) with explicit `user_id UUID NOT NULL` ownership.
 
 ### 2.1 `profiles`
-Stores user preferences, theme, default model/voice settings, and privacy flags.
+Stores user role, preferences, theme, default model/voice settings, and user-controlled retention flags.
 - `id` `UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE`
+- `role` `TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin'))` *(enables future admin capability; never writable by client)*
 - `display_name` `TEXT`
 - `avatar_url` `TEXT`
 - `theme` `TEXT NOT NULL DEFAULT 'dark'` (`'dark' | 'light' | 'system'`)
-- `preferred_provider` `TEXT`
+- `preferred_provider` `TEXT` (`'gemini' | 'groq' | ...`)
 - `preferred_model` `TEXT`
 - `voice_preferences` `JSONB NOT NULL DEFAULT '{}'::jsonb` (voice ID, speed, auto-save transcripts)
 - `memory_enabled` `BOOLEAN NOT NULL DEFAULT true`
-- `retention_days` `INTEGER` (`NULL` = retain until deleted)
+- `retention_days` `INTEGER` (`NULL` = user-controlled indefinite retention until user deletes)
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT now()`
 - `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT now()`
 

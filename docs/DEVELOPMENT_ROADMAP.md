@@ -1,6 +1,6 @@
 # ZEUS AI — Development Roadmap, MVP Scope & Risk Analysis
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
 > **Source of Truth:** [ZEUS_AI_Master_Project_Overview.md](../ZEUS_AI_Master_Project_Overview.md)
 
 ---
@@ -57,11 +57,11 @@ flowchart LR
 
 | Service Category | Candidate Providers | Required Credentials (Backend Only) | Cost Profile (Dev -> Prod) |
 |---|---|---|---|
-| **Database, Auth, Storage** | Supabase (Postgres + `pgvector` + Auth + Storage) | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` | Free tier for dev/MVP; ~\$25/mo Pro for production backups & higher limits. |
-| **LLM & Embeddings** | Google Gemini API / OpenAI / Groq | `GEMINI_API_KEY` / `OPENAI_API_KEY` | Free/low-cost dev tier (Gemini); usage-based per 1M tokens in production. |
+| **Database, Auth, Storage** | Supabase Free Tier (cloud dev) + Docker Postgres compatible | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` | **\$0/mo** free tier (500 MB DB, 1 GB storage, 50k MAUs, pauses after 7d inactivity); ~\$25/mo Pro in prod. |
+| **LLM & Embeddings** | Google Gemini (Primary) + Groq (Optional Secondary) + Local (Ollama) | `GEMINI_API_KEY`, `GROQ_API_KEY` | **\$0/mo** free-tier dev keys (subject to RPM/TPM caps); usage-based if upgraded later. |
 | **Voice (STT / Realtime)** | OpenAI Realtime / Gemini Live / Deepgram | Provider API key (used to mint ephemeral tokens) | Usage-based per audio minute (most expensive per-minute feature—requires strict quotas). |
 | **Image Generation** | Imagen / OpenAI Image / Flux (Replicate) | Provider API key | Per-image pricing (~\$0.02–\$0.08/image depending on model/resolution). |
-| **Redis Queue / Cache** | Local Docker Redis (dev) / Upstash or Managed Redis (prod) | `REDIS_URL` | \$0 local/Upstash free tier; ~\$10+/mo managed in prod. |
+| **Redis Queue / Cache** | Deferred until Stage 6/7; Local Docker Redis or Upstash Free Tier | `REDIS_URL` | **\$0/mo** (not needed in Stages 3–5; Upstash free tier or local Docker in Stage 6+). |
 | **Web Search (Stage 10)** | Tavily / Brave Search API | `SEARCH_API_KEY` | Free dev quota (~1,000 queries/mo); usage-based thereafter. |
 | **Hosting (Stage 12)** | Vercel (Web) + Render/Fly.io/Railway (FastAPI + Worker) | Deployment platform tokens | Free/hobby tiers for initial staging; ~\$20–\$60+/mo for always-on API + worker. |
 

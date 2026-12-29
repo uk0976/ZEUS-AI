@@ -1,6 +1,6 @@
 # ZEUS AI — Technology Stack Decisions & Trade-offs
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
 > **Source of Truth:** [ZEUS_AI_Master_Project_Overview.md](../ZEUS_AI_Master_Project_Overview.md)
 
 ---
@@ -35,8 +35,8 @@ Observed in the workspace (`c:\Users\Umer Khan\OneDrive\Desktop\ZEUS AI`) during
   - Clean separation between presentation (Next.js) and AI orchestration/security boundaries (FastAPI).
 - **Streaming:** `StreamingResponse` emitting standard `text/event-stream` (SSE) events (`token`, `citation`, `tool_call`, `done`, `error`).
 
-### 2.3 Database & Vector Search: PostgreSQL + `pgvector` (Supabase Postgres)
-- **Decision:** PostgreSQL 16+ with the `pgvector` extension, hosted on **Supabase** (or self-hosted Postgres + pgvector in Docker for local dev).
+### 2.3 Database & Vector Search: PostgreSQL + `pgvector` (Free Cloud Supabase Dev)
+- **Decision:** PostgreSQL 16+ with the `pgvector` extension, starting on a **free cloud Supabase development project**, while keeping SQLAlchemy/Alembic migrations and Docker Compose configs compatible with local Postgres+`pgvector` development.
 - **Why unified Postgres + `pgvector`:**
   - Single transactional source of truth for users, conversations, messages, attachments, memories, and document chunks/embeddings.
   - Supports **Row-Level Security (RLS)** and relational `JOIN`s between `document_chunks` and `documents` / `knowledge_spaces` so vector similarity queries never leak across users.
@@ -44,11 +44,11 @@ Observed in the workspace (`c:\Users\Umer Khan\OneDrive\Desktop\ZEUS AI`) during
 - **Alternative Considered:** Dedicated vector DB (Pinecone, Qdrant, Weaviate).
   - *Trade-off:* Dedicated vector DBs add another service, cost, and synchronization/ACL-drift risk. `pgvector` is sufficient up to millions of chunks and keeps ownership/RLS atomic. Can be abstracted behind a `VectorStore` interface later if scale demands.
 
-### 2.4 Authentication: Supabase Auth (Evaluated & Recommended)
+### 2.4 Authentication: Supabase Auth (Confirmed)
 - **Evaluation of Supabase Auth:**
-  - **Pros:** Built-in email/password, OAuth (Google/GitHub), magic links, JWT issuance (`HS256`/`ES256` / JWKS), native integration with Postgres `auth.uid()` for RLS, and zero-cost free tier for initial development.
-  - **Cons / Lock-in Mitigation:** Ties user identity UUIDs to Supabase `auth.users`. Mitigated by keeping an application-level `profiles` table and verifying JWTs in FastAPI middleware via a clean `AuthDependency` interface so another OIDC/JWT provider (Auth0, Clerk, Keycloak) could replace it without rewriting business logic.
-- **Decision:** **Supabase Auth** for Stage 3+, with **server-side JWT verification in FastAPI** on every protected route (never trusting frontend-supplied `user_id`).
+  - **Pros:** Built-in public multi-user registration, email/password, OAuth (Google/GitHub), JWT issuance (`HS256`/`ES256` / JWKS), native integration with Postgres `auth.uid()` for RLS, and free tier for development.
+  - **Cons / Lock-in Mitigation:** Ties user identity UUIDs to Supabase `auth.users`. Mitigated by keeping an application-level `profiles` table (with a `role` field supporting future `admin` capability) and verifying JWTs in FastAPI middleware via a clean `AuthDependency` interface.
+- **Decision:** **Supabase Auth** for public multi-user registration and authentication, with **server-side JWT verification in FastAPI** on every protected route (never trusting frontend-supplied `user_id` or `role`).
 
 ### 2.5 Private Object Storage: Supabase Storage (S3-Compatible Private Buckets)
 - **Decision:** Private buckets in Supabase Storage (or S3/Cloudflare R2 in production).
@@ -57,26 +57,25 @@ Observed in the workspace (`c:\Users\Umer Khan\OneDrive\Desktop\ZEUS AI`) during
   - Uploads go through signed upload URLs or authenticated FastAPI endpoints that validate MIME type, magic bytes, and size limits.
   - Downloads/previews use **short-lived signed URLs** (e.g., 60–300 seconds) generated only after server-side ownership verification.
 
-### 2.6 Background Workers & Queue: Redis + ARQ / Celery (or Dramatiq)
-- **Decision:** **Redis + ARQ** (async Python worker built on `asyncio` and Pydantic) for Stage 6/7+, or **Celery** if heavier task routing/retries are needed.
-- **Why async workers are mandatory:**
-  - Document extraction, OCR, embedding generation, and especially **video frame/audio extraction** must never block FastAPI request workers or exhaust server memory.
-  - Jobs persist status in PostgreSQL (`documents.status`, `attachments.processing_status`) so the UI can poll or subscribe to progress updates.
+### 2.6 Background Workers & Queue: Staged Introduction (Redis + ARQ in Stage 6/7)
+- **Decision:** Defer Redis and dedicated worker infrastructure until **Stage 6/7** when asynchronous document embedding, OCR, and video processing justify it. During Stages 3–5 (MVP auth, chat, memory), keep infrastructure lean (FastAPI + Supabase Postgres only) without overengineering.
+- **When Introduced (Stage 6/7+):** Use **Redis** (local Docker or free-tier Upstash) + **ARQ** (async Python worker) so heavy extraction/OCR/FFmpeg jobs never block FastAPI request workers or exhaust memory. Job state persists in PostgreSQL (`documents.status`, `attachments.processing_status`).
 
-### 2.7 AI Providers (Provider-Independent Adapter Layer)
-All AI capabilities sit behind abstract Python interfaces in `services/api/app/providers/`:
+### 2.7 AI Providers (Multi-Provider Adapter Layer)
+All AI capabilities sit behind abstract Python interfaces in `services/api/app/providers/` with configurable usage limits and no paid accounts required during initial development:
 - **Chat / Multimodal LLM (`LLMProvider`):**
-  - Primary candidate: **Google Gemini** (`google-genai` SDK) for strong multimodal (text, image, PDF, video/audio) support and competitive pricing.
-  - Secondary / fallback candidates: **OpenAI** or **OpenAI-compatible** endpoints (e.g., Groq, OpenRouter, local Ollama/vLLM) behind the same `LLMProvider` interface.
+  - **Primary:** **Google Gemini** (free-tier API key during development) for text, vision, and multimodal reasoning.
+  - **Optional Secondary:** **Groq** (free-tier API key) for ultra-fast open-weight model inference (e.g., Llama/Mixtral).
+  - **Extensible:** OpenAI-compatible and local/open-source providers (e.g., Ollama, vLLM) via the same `LLMProvider` interface.
 - **Embeddings (`EmbeddingProvider`):**
-  - Dedicated embedding model (e.g., Gemini `text-embedding-004` / OpenAI `text-embedding-3-small`), with **fixed vector dimensions** recorded per index/model in schema metadata so model changes trigger controlled re-indexing.
-- **Image Generation (`ImageGenProvider`):**
-  - Dedicated image provider (e.g., Imagen / Gemini image generation or OpenAI `gpt-image-1` / Replicate/Flux), invoked only via explicit image-generation intent or tool/mode.
-- **Voice / Real-Time Talking Assistant (`VoiceProvider`):**
-  - **Chat Voice Input (Push-to-Talk):** Browser `MediaRecorder` -> FastAPI -> STT provider (e.g., Whisper / Deepgram / Groq Whisper) -> editable transcript in composer.
-  - **Dedicated Talking Assistant (Full-Duplex):** **WebRTC** (via ephemeral session token minted by FastAPI, e.g., OpenAI Realtime API or Gemini Multimodal Live API over WebRTC/WebSocket) so audio streams directly with low latency, VAD, and barge-in interruption.
+  - **Primary:** Gemini embedding model (free tier) or local open-source embedding model; **fixed vector dimensions** recorded per index/model in schema metadata.
+- **Image Generation (`ImageGenProvider`, Stage 9):**
+  - Dedicated image provider (e.g., Gemini/Imagen free tier where available, or open-source/HuggingFace inference), invoked only on explicit user request.
+- **Voice / Real-Time Talking Assistant (`VoiceProvider`, Stage 8):**
+  - **Chat Voice Input (Push-to-Talk):** Browser `MediaRecorder` -> FastAPI -> STT provider (e.g., Groq Whisper free tier) -> editable transcript.
+  - **Dedicated Talking Assistant (Full-Duplex):** **WebRTC** or real-time WebSocket via ephemeral session token minted by FastAPI (e.g., Gemini Live API if supported on free tier, or modular STT+LLM+TTS streaming).
 - **Web Search (`SearchProvider`, Stage 10):**
-  - Tavily, Brave Search, or Serper API behind a typed `SearchTool`.
+  - Free-tier search API (e.g., Tavily/Brave free quota) behind a typed `SearchTool`.
 
 ### 2.8 Observability, Testing & CI
 - **Logging:** Structured JSON logging (`structlog` or standard `logging` JSON formatter) with request IDs and strict PII/secret redaction.
@@ -87,7 +86,11 @@ All AI capabilities sit behind abstract Python interfaces in `services/api/app/p
 
 ---
 
-## 3. Summary of Key Trade-offs Requiring Confirmation
+## 3. Free-Tier Constraints & Capabilities Requiring Verification
 
-1. **Free-tier vs. Paid APIs:** Supabase free tier + Gemini free/pay-as-you-go tier + Redis (Upstash free tier or local Docker) allows near-zero-cost Stage 1–6 development, whereas real-time WebRTC voice, high-volume image generation, and video processing incur per-minute/per-asset API costs.
-2. **Local Docker vs. Cloud Dev Services:** Docker is not currently installed on this Windows machine. We can either install Docker Desktop for local Postgres+pgvector+Redis, or use a free-tier Supabase dev project + local SQLite/mocked Redis only where appropriate (though Postgres+pgvector is strongly preferred from Stage 3 onward to avoid SQLite/Postgres dialect drift).
+1. **Provider Data/Training Policies:** Verify Google Gemini free-tier vs. paid API data-retention/training terms and Groq's API data-retention terms before launching to public users. (Free tiers on some providers may log prompts for abuse/improvement unless configured or upgraded.)
+2. **Free-Tier Quotas & Limits:**
+   - **Supabase Free Tier:** 500 MB database, 1 GB file storage, 50,000 MAUs, and automatic project pausing after 7 days of inactivity.
+   - **Gemini & Groq Free Tiers:** Subject to requests-per-minute (RPM) and tokens-per-minute (TPM) caps; ZEUS must make limits configurable and surface clear rate-limit messages.
+   - **Voice & Image Generation (Stages 8–9):** Verify whether Gemini Live (real-time audio) and image generation models are available on the free tier in your region at implementation time.
+3. **Configuration Separation:** Maintain distinct `development`, `test` (mocked providers, isolated DB/schema), and `production` settings via environment profiles (`APP_ENV=development|test|production`).

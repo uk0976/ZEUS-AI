@@ -1,15 +1,16 @@
 # ZEUS AI — Security & Privacy Architecture
 
-> **Status:** Stage 1 Architecture Proposal (Pending Review)  
-> **Principle:** Security and user isolation are foundational from Stage 3 onward—never a final polish step.
+> **Status:** Stage 1 Approved Baseline (Updated with Confirmed Product Decisions)  
+> **Principle:** Public multi-user security and strict user isolation are foundational from Stage 3 onward—never a final polish step.
 
 ---
 
 ## 1. Authentication & Authorization
 
-- **Authentication Provider:** Supabase Auth (JWT-based).
+- **Authentication Provider:** Supabase Auth (public multi-user registration, email/password & OAuth, JWT-based).
 - **Server-Side Verification:** FastAPI middleware validates every protected `/api/v1/*` request's `Authorization: Bearer <jwt>` against Supabase's JWKS / JWT secret, verifying signature, `exp`, `aud`, and `iss`.
 - **Zero Trust in Client Claims:** Backend derives `user_id` exclusively from the verified JWT `sub` claim—never from request body, query params, or headers like `X-User-Id`.
+- **Role-Based Access Control (Future Admin Capability):** `profiles.role` defaults to `'user'`. Admin endpoints (when introduced) must check `role == 'admin'` server-side and never allow users to self-escalate via `PATCH /me`.
 - **Defense-in-Depth Data Isolation:**
   1. Every SQL query filters by `user_id = current_user.id`.
   2. PostgreSQL **Row-Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY`)** enforces `auth.uid() = user_id` on every user-owned table.
@@ -60,6 +61,8 @@
 
 ## 5. Privacy Policy, Retention & Deletion
 
-- **Third-Party Disclosure:** Users must be clearly informed which external AI providers process their prompts, files, audio, or images, and each provider's data-retention/training policy must be reviewed before production launch (preferring zero-data-retention / non-training API tiers).
-- **User Control:** Users can inspect/edit/delete memories, delete individual conversations/files (immediately removing vectors and queuing storage deletion), export their data (`/me/export`), or delete their entire account (`/me`).
+- **Third-Party Processing & No-Training Rule:**
+  - **Approved Providers:** **Google Gemini** (primary) and **Groq** (optional secondary) process user content **only** when the user explicitly triggers a feature requiring inference (chat, RAG answer, transcription, etc.). Do not send user content to external providers unnecessarily (e.g., background auto-indexing or title generation should be transparent/configurable).
+  - **No Model Training:** ZEUS will never use user conversations, files, or memories to train its own models, and production deployments must use provider API tiers/settings that opt out of provider model training. *(Verify Gemini free-tier vs. paid API terms and Groq data-retention terms before public production launch.)*
+- **User-Controlled Retention:** Conversations and uploaded files are retained until the user deletes them, with clear UI controls to delete individual items, clear history, export data (`/me/export`), or delete their entire account (`DELETE /me`).
 - **Honest Risk Posture:** ZEUS minimizes risk through isolation, encryption, and least privilege, but does **not** claim zero privacy or security risk.
