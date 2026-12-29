@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatMessageItem } from "@/components/chat/ChatMessageItem";
 import { ChatWelcome } from "@/components/chat/ChatWelcome";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { zeusApi } from "@/lib/api/client";
 import { DEV_MODEL_OPTIONS } from "@/lib/models";
 import type { ChatMessage, Conversation, PendingAttachment } from "@/types/zeus";
 
 export function ChatWorkspace() {
+  const { accessToken } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -17,177 +21,185 @@ export function ChatWorkspace() {
   );
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isSending, setIsSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConversation =
     conversations.find((c) => c.id === activeId) ?? null;
 
   useEffect(() => {
+    if (!accessToken) {
+      setConversations([]);
+      setActiveId(null);
+      return;
+    }
+
+    let active = true;
+    zeusApi
+      .listConversations(accessToken)
+      .then((rows) => {
+        if (!active) return;
+        setConversations(
+          rows.map((r) => ({
+            id: r.id,
+            title: r.title,
+            updatedAt: new Date(r.updated_at).toLocaleDateString(),
+            preview: "",
+            knowledgeSpaceId: r.knowledge_space_id ?? undefined,
+            messages: [],
+          }))
+        );
+        setErrorMsg(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Failed to load conversations from backend."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [accessToken]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConversation?.messages.length, isGenerating]);
+  }, [activeConversation?.messages.length]);
+
+  const handleSelectConversation = async (id: string) => {
+    setActiveId(id);
+    setErrorMsg(null);
+    if (!accessToken) return;
+    try {
+      const msgs = await zeusApi.listMessages(accessToken, id);
+      const mapped: ChatMessage[] = msgs.map((m) => ({
+        id: m.id,
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content,
+        createdAt: new Date(m.created_at).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        modelName: m.model ?? undefined,
+      }));
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, messages: mapped } : c))
+      );
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to load messages for this conversation."
+      );
+    }
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    setErrorMsg(null);
+    if (accessToken) {
+      try {
+        await zeusApi.deleteConversation(accessToken, id);
+      } catch (err: unknown) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Failed to delete conversation."
+        );
+        return;
+      }
+    }
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeId === id) {
+      setActiveId(null);
+    }
+  };
 
   const handleNewChat = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setIsGenerating(false);
     setActiveId(null);
     setInput("");
     setAttachments([]);
+    setErrorMsg(null);
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     const validAttachments = attachments.filter(
       (a) => a.status === "staged-local"
     );
-    if (!input.trim() && validAttachments.length === 0) return;
+    const trimmed = input.trim();
+    if (!trimmed && validAttachments.length === 0) return;
 
-    const selectedModel =
-      DEV_MODEL_OPTIONS.find((m) => m.id === selectedModelId) ??
-      DEV_MODEL_OPTIONS[0];
+    if (!accessToken) {
+      setErrorMsg("Please sign in to create and persist conversations.");
+      return;
+    }
 
-    const userMessage: ChatMessage = {
-      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
-      role: "user",
-      content: input.trim() || "(Attached files)",
-      createdAt: "Just now",
-      attachments: validAttachments.map((a) => ({
-        id: a.id,
-        name: a.name,
-        size: a.size,
-        category: a.category,
-        previewUrl: a.previewUrl,
-      })),
-    };
+    setErrorMsg(null);
+    setIsSending(true);
+    const messageText = trimmed || "(Attached files)";
 
-    const placeholderId = `msg-${crypto.randomUUID().slice(0, 8)}`;
-    const streamingMessage: ChatMessage = {
-      id: placeholderId,
-      role: "assistant",
-      content: "",
-      createdAt: "Just now",
-      modelName: selectedModel.name,
-      isStreaming: true,
-      isDevPlaceholder: true,
-    };
+    try {
+      let targetConvId = activeId;
+      if (!targetConvId) {
+        const created = await zeusApi.createConversation(
+          accessToken,
+          messageText.slice(0, 60)
+        );
+        targetConvId = created.id;
+        const newConv: Conversation = {
+          id: created.id,
+          title: created.title,
+          updatedAt: "Just now",
+          preview: messageText,
+          messages: [],
+        };
+        setConversations((prev) => [newConv, ...prev]);
+        setActiveId(created.id);
+      }
 
-    let targetConvId = activeId;
-    if (!targetConvId) {
-      targetConvId = `conv-${crypto.randomUUID().slice(0, 8)}`;
-      const newConv: Conversation = {
-        id: targetConvId,
-        title: userMessage.content.slice(0, 42) || "New Chat",
-        updatedAt: "Just now",
-        preview: userMessage.content,
-        messages: [userMessage, streamingMessage],
+      const persisted = await zeusApi.createMessage(accessToken, targetConvId, {
+        role: "user",
+        content: messageText,
+      });
+
+      const uiMessage: ChatMessage = {
+        id: persisted.id,
+        role: "user",
+        content: persisted.content,
+        createdAt: new Date(persisted.created_at).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        attachments: validAttachments.map((a) => ({
+          id: a.id,
+          name: a.name,
+          size: a.size,
+          category: a.category,
+          previewUrl: a.previewUrl,
+        })),
       };
-      setConversations((prev) => [newConv, ...prev]);
-      setActiveId(targetConvId);
-    } else {
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetConvId
-            ? {
-                ...c,
-                messages: [...c.messages, userMessage, streamingMessage],
-              }
+            ? { ...c, messages: [...c.messages, uiMessage] }
             : c
         )
       );
+      setInput("");
+      setAttachments([]);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to save message to backend."
+      );
+    } finally {
+      setIsSending(false);
     }
-
-    setInput("");
-    setAttachments([]);
-    setIsGenerating(true);
-
-    const convIdForClosure = targetConvId;
-    timerRef.current = setTimeout(() => {
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === convIdForClosure
-            ? {
-                ...c,
-                messages: c.messages.map((m) =>
-                  m.id === placeholderId
-                    ? {
-                        ...m,
-                        isStreaming: false,
-                        content: `AI backend is not connected yet.\n\n- **Model:** \`${selectedModel.name}\`\n- **Web Search:** ${webSearchEnabled ? "On" : "Off"}\n- **Attachments:** ${validAttachments.length}`,
-                      }
-                    : m
-                ),
-              }
-            : c
-        )
-      );
-      setIsGenerating(false);
-    }, 650);
-  };
-
-  const handleStop = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setIsGenerating(false);
-    if (!activeId) return;
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === activeId
-          ? {
-              ...c,
-              messages: c.messages.map((m) =>
-                m.isStreaming
-                  ? {
-                      ...m,
-                      isStreaming: false,
-                      content:
-                        m.content ||
-                        "*Generation stopped in Stage 2 UI Preview.*",
-                    }
-                  : m
-              ),
-            }
-          : c
-      )
-    );
-  };
-
-  const handleFeedback = (messageId: string, feedback: "up" | "down") => {
-    if (!activeId) return;
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === activeId
-          ? {
-              ...c,
-              messages: c.messages.map((m) =>
-                m.id === messageId
-                  ? { ...m, feedback: m.feedback === feedback ? null : feedback }
-                  : m
-              ),
-            }
-          : c
-      )
-    );
-  };
-
-  const handleRegenerate = (messageId: string) => {
-    if (!activeId) return;
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === activeId
-          ? {
-              ...c,
-              messages: c.messages.map((m) =>
-                m.id === messageId
-                  ? {
-                      ...m,
-                      content:
-                        "*Regenerate clicked in Stage 2 UI Preview. Live regeneration connects in Stage 4.*",
-                    }
-                  : m
-              ),
-            }
-          : c
-      )
-    );
   };
 
   return (
@@ -195,10 +207,18 @@ export function ChatWorkspace() {
       title={activeConversation?.title ?? "New Chat"}
       conversations={conversations}
       activeConversationId={activeId}
-      onSelectConversation={(id) => setActiveId(id)}
+      onSelectConversation={handleSelectConversation}
+      onDeleteConversation={handleDeleteConversation}
       onNewChat={handleNewChat}
     >
       <div className="flex min-h-0 flex-1 flex-col">
+        {errorMsg && (
+          <div className="mx-auto mt-3 flex w-full max-w-3xl items-center gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-subtle)] px-4 py-2.5 text-xs text-[var(--danger)]">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
         {!activeConversation ? (
           <div className="flex flex-1 overflow-y-auto">
             <ChatWelcome />
@@ -207,12 +227,7 @@ export function ChatWorkspace() {
           <div className="flex-1 overflow-y-auto">
             <div className="divide-y divide-[var(--border-subtle)]/40">
               {activeConversation.messages.map((msg) => (
-                <ChatMessageItem
-                  key={msg.id}
-                  message={msg}
-                  onFeedback={handleFeedback}
-                  onRegenerate={handleRegenerate}
-                />
+                <ChatMessageItem key={msg.id} message={msg} />
               ))}
             </div>
             <div ref={bottomRef} />
@@ -223,8 +238,7 @@ export function ChatWorkspace() {
           input={input}
           onInputChange={setInput}
           onSend={handleSend}
-          onStop={handleStop}
-          isGenerating={isGenerating}
+          isGenerating={isSending}
           models={DEV_MODEL_OPTIONS}
           selectedModelId={selectedModelId}
           onSelectModel={setSelectedModelId}

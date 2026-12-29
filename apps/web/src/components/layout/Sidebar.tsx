@@ -13,16 +13,19 @@ import {
   Plus,
   Search,
   Settings,
+  Trash2,
   User,
   X,
 } from "lucide-react";
 import { ZeusLogo } from "@/components/brand/ZeusLogo";
+import { useAuth } from "@/components/providers/AuthProvider";
 import type { Conversation } from "@/types/zeus";
 
 interface SidebarProps {
   conversations: Conversation[];
   activeConversationId: string | null;
   onSelectConversation?: (id: string) => void;
+  onDeleteConversation?: (id: string) => void;
   onNewChat?: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -41,12 +44,14 @@ export function Sidebar({
   conversations,
   activeConversationId,
   onSelectConversation,
+  onDeleteConversation,
   onNewChat,
   collapsed,
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { user } = useAuth();
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -171,7 +176,7 @@ export function Sidebar({
                 const isActive =
                   pathname === "/" && activeConversationId === conv.id;
                 return (
-                  <li key={conv.id}>
+                  <li key={conv.id} className="group flex items-center gap-1">
                     {onSelectConversation && pathname === "/" ? (
                       <button
                         type="button"
@@ -180,7 +185,7 @@ export function Sidebar({
                           if (isMobile) onCloseMobile();
                         }}
                         title={conv.title}
-                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                           isActive
                             ? "bg-[var(--accent-subtle)] text-[var(--text-primary)] font-medium border border-[var(--accent-border)]"
                             : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -198,7 +203,7 @@ export function Sidebar({
                           if (isMobile) onCloseMobile();
                         }}
                         title={conv.title}
-                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+                        className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
                           isCollapsed ? "justify-center px-0" : ""
                         }`}
                       >
@@ -207,6 +212,16 @@ export function Sidebar({
                           <span className="truncate">{conv.title}</span>
                         )}
                       </Link>
+                    )}
+                    {!isCollapsed && onDeleteConversation && pathname === "/" && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteConversation(conv.id)}
+                        aria-label={`Delete ${conv.title}`}
+                        className="opacity-0 group-hover:opacity-100 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--danger-subtle)] hover:text-[var(--danger)] transition-opacity"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
                     )}
                   </li>
                 );
@@ -270,10 +285,10 @@ export function Sidebar({
             {!isCollapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium text-[var(--text-primary)]">
-                  Account
+                  {user ? user.email : "Account"}
                 </p>
                 <p className="truncate text-[10px] text-[var(--text-muted)]">
-                  Sign in
+                  {user ? "Signed in" : "Sign in"}
                 </p>
               </div>
             )}

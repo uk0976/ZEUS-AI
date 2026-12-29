@@ -36,9 +36,9 @@ flowchart LR
 
 | Stage | Prerequisites | Key Deliverables & Acceptance Criteria |
 |---|---|---|
-| **1. Planning & Architecture** | None | `docs/*` architecture, DB, API, security, RAG, and roadmap documents approved by user. |
-| **2. Frontend & UX Foundation** | Stage 1 | `apps/web` responsive shell (sidebar, chat area, composer, settings shell, dark/light theme); honest UI states; no fake working controls. |
-| **3. Backend & Authentication** | Stage 1 | `services/api` FastAPI skeleton, Alembic migrations, Supabase JWT verification, `/health` & `/me`, CORS, structured errors, cross-user auth tests. |
+| **1. Planning & Architecture** | None | **Completed.** `docs/*` architecture, DB, API, security, RAG, and roadmap documents approved. |
+| **2. Frontend & UX Foundation** | Stage 1 | **Completed.** `apps/web` responsive shell, dark/light theme, chat workspace, auth/settings/feature pages. |
+| **3. Backend & Authentication** | Stage 1 | **Completed.** `services/api` FastAPI skeleton, Alembic + RLS migrations, Supabase JWT verification, core CRUD, frontend Auth/API integration, pytest suite. |
 | **4. Core AI Chat** | Stages 2, 3 | `LLMProvider` adapter + initial provider, SSE streaming, stop/regenerate/edit, provider error/timeout handling, mocked-provider unit/integration tests. |
 | **5. History & Memory** | Stage 4 | Persistent `conversations`/`messages`, search/rename/delete, token-aware context summarization, user-controlled `memories` CRUD, user-isolation tests. |
 | **6. Baseline RAG** | Stage 5 | Private storage upload, Redis/ARQ ingestion worker, PDF/DOCX/TXT/CSV extraction, chunking, `pgvector` HNSW index, citation SSE events, prompt-injection tests. |

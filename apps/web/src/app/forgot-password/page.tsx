@@ -2,17 +2,47 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Info } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
 import { ZeusLogo } from "@/components/brand/ZeusLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { getSupabaseBrowserClient } from "@/lib/auth/supabaseClient";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
-  const [submittedNotice, setSubmittedNotice] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmittedNotice(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setErrorMsg(
+        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in apps/web/.env.local."
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/login`,
+      });
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+      setSuccessMsg(
+        "If an account exists for that email, a password reset link has been sent."
+      );
+    } catch {
+      setErrorMsg("Unable to reach authentication service.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -34,17 +64,21 @@ export default function ForgotPasswordPage() {
             <ZeusLogo size={36} showWordmark={false} />
             <h1 className="mt-3 text-xl font-semibold">Reset your password</h1>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Enter your email to receive a password reset link (Stage 3).
+              Enter your email to receive a password reset link.
             </p>
           </div>
 
-          {submittedNotice && (
-            <div className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3 text-xs text-[var(--text-primary)]">
-              <Info className="h-4 w-4 shrink-0 text-[var(--accent)] mt-0.5" />
-              <span>
-                Password reset emails will be sent via Supabase Auth once Stage 3
-                is connected.
-              </span>
+          {errorMsg && (
+            <div className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-subtle)] p-3 text-xs text-[var(--danger)]">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--success)]/40 bg-[var(--success-subtle)] p-3 text-xs text-[var(--success)]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{successMsg}</span>
             </div>
           )}
 
@@ -69,9 +103,10 @@ export default function ForgotPasswordPage() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              disabled={loading}
+              className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              Send Reset Link (Stage 3)
+              {loading ? "Sending..." : "Send Reset Link"}
             </button>
           </form>
         </div>

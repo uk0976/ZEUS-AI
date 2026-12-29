@@ -2,18 +2,47 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Info } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { ZeusLogo } from "@/components/brand/ZeusLogo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { getSupabaseBrowserClient } from "@/lib/auth/supabaseClient";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [submittedNotice, setSubmittedNotice] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmittedNotice(true);
+    setErrorMsg(null);
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setErrorMsg(
+        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in apps/web/.env.local."
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        setErrorMsg(error.message);
+        return;
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setErrorMsg("Unable to reach authentication service.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -39,13 +68,10 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {submittedNotice && (
-            <div className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-subtle)] p-3 text-xs text-[var(--text-primary)]">
-              <Info className="h-4 w-4 shrink-0 text-[var(--accent)] mt-0.5" />
-              <span>
-                Authentication is not active in Stage 2. Supabase Auth and JWT
-                verification will connect in Stage 3.
-              </span>
+          {errorMsg && (
+            <div className="mt-5 flex items-start gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-subtle)] p-3 text-xs text-[var(--danger)]">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
@@ -96,9 +122,10 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              disabled={loading}
+              className="w-full rounded-xl bg-[var(--accent)] py-2.5 text-sm font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              Sign in (Stage 3)
+              {loading ? "Signing in..." : "Sign in"}
             </button>
           </form>
 
